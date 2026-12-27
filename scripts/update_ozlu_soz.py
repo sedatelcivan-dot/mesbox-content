@@ -1,21 +1,37 @@
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 GIST_ID = os.environ["GIST_ID"]
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 TARGET_FILE = os.environ.get("GIST_FILENAME", "ozlu_soz.txt")
-HEDEF_SOZ_SAYISI = 40
+HEDEF_SOZ_SAYISI = 30
 
-HEADERS = {"User-Agent": "mesBox-WikiquoteBot/1.0"}
+HEADERS = {
+    "User-Agent": "mesBox-WikiquoteBot/1.0 (https://github.com/sedatelcivan-dot/mesbox-content)"
+}
 
 
-def http_get_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def http_get_json(url: str, max_retries: int = 4) -> dict:
+    delay = 3.0
+    for attempt in range(max_retries):
+        req = urllib.request.Request(url, headers=HEADERS)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < max_retries - 1:
+                retry_after = e.headers.get("Retry-After")
+                wait = float(retry_after) if retry_after and retry_after.isdigit() else delay
+                print(f"429 alindi, {wait:.1f}s bekleniyor...")
+                time.sleep(wait)
+                delay *= 2.0
+                continue
+            raise
 
 
 def temizle_wikitext(satir: str) -> str:
@@ -38,53 +54,66 @@ def vikisoz_sozleri_topla() -> list[str]:
     sozler = []
     gorulen = set()
 
-    for _ in range(80):
+    for tur in range(5):
         if len(sozler) >= HEDEF_SOZ_SAYISI:
             break
 
         rand_data = http_get_json(
             "https://tr.wikiquote.org/w/api.php"
-            "?action=query&list=random&rnnamespace=0&rnlimit=1&format=json"
+            "?action=query&list=random&rnnamespace=0&rnlimit=10&format=json"
         )
         pages = rand_data.get("query", {}).get("random", [])
         if not pages:
+            time.sleep(2.0)
             continue
 
-        baslik = pages[0]["title"].strip()
-        if not baslik or baslik.startswith("Liste"):
+        basliklar = []
+        for p in pages:
+            t = p.get("title", "").strip()
+            if t and not t.startswith("Liste"):
+                basliklar.append(t.replace(" ", "_"))
+        if not basliklar:
             continue
 
-        encoded = urllib.parse.quote(baslik.replace(" ", "_"))
+        time.sleep(1.5)
+        encoded_titles = urllib.parse.quote("|".join(basliklar[:10]), safe="|")
         rev_data = http_get_json(
             f"https://tr.wikiquote.org/w/api.php"
-            f"?action=query&titles={encoded}&prop=revisions&rvprop=content&rvslots=main&format=json"
+            f"?action=query&titles={encoded_titles}"
+            f"&prop=revisions&rvprop=content&rvslots=main&format=json"
         )
+
         page_map = rev_data.get("query", {}).get("pages", {})
-        page = next(iter(page_map.values()), {})
-        revs = page.get("revisions", [])
-        if not revs:
-            continue
-
-        wikitext = revs[0].get("slots", {}).get("main", {}).get("*", "")
-        if not wikitext:
-            continue
-
-        for raw_line in wikitext.splitlines():
-            line = raw_line.strip()
-            if not line.startswith("* ") or line.startswith("**"):
-                continue
-
-            temiz = temizle_wikitext(line)
-            if len(temiz) < 15 or len(temiz) > 220:
-                continue
-            if temiz.startswith(("Kaynak", "Kategori:", "Dosya:")):
-                continue
-
-            kayit = f"{baslik}: {temiz}"
-            if kayit not in gorulen:
-                gorulen.add(kayit)
-                sozler.append(kayit)
+        for page in page_map.values():
+            if len(sozler) >= HEDEF_SOZ_SAYISI:
                 break
+            baslik = page.get("title", "").strip()
+            revs = page.get("revisions", [])
+            if not baslik or not revs:
+                continue
+
+            wikitext = revs[0].get("slots", {}).get("main", {}).get("*", "")
+            if not wikitext:
+                continue
+
+            for raw_line in wikitext.splitlines():
+                line = raw_line.strip()
+                if not line.startswith("* ") or line.startswith("**"):
+                    continue
+
+                temiz = temizle_wikitext(line)
+                if len(temiz) < 15 or len(temiz) > 220:
+                    continue
+                if temiz.startswith(("Kaynak", "Kategori:", "Dosya:")):
+                    continue
+
+                kayit = f"{baslik}: {temiz}"
+                if kayit not in gorulen:
+                    gorulen.add(kayit)
+                    sozler.append(kayit)
+                    break
+
+        time.sleep(2.0)
 
     return sozler
 
@@ -105,15 +134,15 @@ def gist_guncelle(icerik: str) -> None:
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         if resp.status not in (200, 201):
-            raise RuntimeError(f"Gist güncellenemedi: HTTP {resp.status}")
+            raise RuntimeError(f"Gist guncellenemedi: HTTP {resp.status}")
 
 
 def main():
     sozler = vikisoz_sozleri_topla()
     if not sozler:
-        raise RuntimeError("Vikisöz'den geçerli söz toplanamadı.")
+        raise RuntimeError("Vikisoz'den gecerli soz toplanamadi.")
     gist_guncelle("\n".join(sozler) + "\n")
-    print(f"{len(sozler)} adet söz {TARGET_FILE} dosyasına yazıldı.")
+    print(f"{len(sozler)} adet soz {TARGET_FILE} dosyasina yazildi.")
 
 
 if __name__ == "__main__":
