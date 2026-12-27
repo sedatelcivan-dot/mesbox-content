@@ -272,5 +272,5 @@ if __name__ == "__main__":
 ```[cite: 4]
 
 ### Kısa Not
-* Bazı sayfalarda sözlerin altında alt satır (`**`) olarak çeviri veya bağlam notu yer alabiliyor; bu sürüm o alt notları kasıtlı olarak dışarıda bırakır.
-* Çalıştırdıktan sonra Gist'teki `ozlu_soz.txt` satırlarına göz atıp istenmeyen bir kalıp görürseniz `ATLANACAK_BOLUMLER` veya `ozlu_soz_mu()` içine tek satır ekleyebiliriz.
+#* Bazı sayfalarda sözlerin altında alt satır (`**`) olarak çeviri veya bağlam notu yer alabiliyor; bu sürüm o alt notları kasıtlı olarak dışarıda bırakır.
+#* Çalıştırdıktan sonra Gist'teki `ozlu_soz.txt` satırlarına göz atıp istenmeyen bir kalıp görürseniz `ATLANACAK_BOLUMLER` veya `ozlu_soz_mu()` içine tek satır ekleyebiliriz.
