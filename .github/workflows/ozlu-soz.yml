@@ -1,3 +1,21 @@
+# ==============================================================================
+# Is Akisi: Update ozlu_soz
+#
+# Ozellikler:
+# - Otomatik zamanlama: Her 6 saatte bir calisir (cron: "0 */6 * * *").
+# - Manuel tetikleme: Actions ekranindan "Run workflow" ile baslatilabilir[cite: 3].
+# - Gist guncelleme: GIST_ID ve GIST_TOKEN sirlarini kullanarak ozlu_soz.txt
+#   dosyasini gunceller[cite: 3].
+# - Guvenli izin: Depo icerigine yazmaz, yalnizca okuma izni (contents: read)
+#   kullanir[cite: 3].
+#
+# Calisma Sekli:
+# 1. ubuntu-latest runner uzerinde baslatilir[cite: 3].
+# 2. actions/checkout@v4 ile depo dosyalari alinir[cite: 3].
+# 3. actions/setup-python@v5 ile Python 3.12 ortami hazirlanir[cite: 3].
+# 4. GIST_ID, GIST_TOKEN ve GIST_FILENAME degiskenleri aktarilarak
+#    scripts/update_ozlu_soz.py betigi calistirilir[cite: 3].
+# ==============================================================================
 name: Update ozlu_soz
 
 on:
