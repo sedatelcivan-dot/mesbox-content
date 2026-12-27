@@ -1,3 +1,27 @@
+# ==============================================================================
+# Betik: update_ozlu_soz.py
+#
+# Ozellikler:
+# - Vikisoz entegrasyonu: tr.wikiquote.org API uzerinden rastgele baslik ve
+#   alinti satirlari toplar.
+# - Hiz siniri yonetimi: Toplu baslik cekimi (rnlimit=10), bekleme sureleri ve
+#   HTTP 429 durumunda ustel geri cekilme (backoff) / Retry-After destegi sunar.
+# - Metin temizleme: HTML/ref etiketlerini, sablonlari ve wiki baglantilarini
+#   temizleyerek "Soz - Kisi/Kaynak" biciminde (15-220 karakter) filtreler.
+# - Tekrar engelleme: Ayni sozun tekrar eklenmesini onler ve varsayilan olarak
+#   100 adet soz hedefler.
+# - Gist guncelleme: GIST_ID ve GIST_TOKEN ortam degiskenleriyle PATCH istegi
+#   atip yalnizca hedef dosyayi (varsayilan: ozlu_soz.txt) gunceller.
+#
+# Calisma Sekli:
+# 1. GIST_ID, GIST_TOKEN ve istege bagli GIST_FILENAME degiskenlerini okur.
+# 2. En fazla 15 turda rastgele sayfa basliklarini alir (Liste* basliklari
+#    atlanir) ve revizyon iceriklerini ceker.
+# 3. Wikitext satirlarini temizleyip gecerli alintilari sozler listesine ekler.
+# 4. Liste bos degilse satirlari birlestirip GitHub Gist API'ye gonderir ve
+#    yazilan soz sayisini konsola basar.
+# ==============================================================================
+
 import json
 import os
 import re
@@ -9,7 +33,7 @@ import urllib.request
 GIST_ID = os.environ["GIST_ID"]
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 TARGET_FILE = os.environ.get("GIST_FILENAME", "ozlu_soz.txt")
-HEDEF_SOZ_SAYISI = 30
+HEDEF_SOZ_SAYISI = 100
 
 HEADERS = {
     "User-Agent": "mesBox-WikiquoteBot/1.0 (https://github.com/sedatelcivan-dot/mesbox-content)"
@@ -54,7 +78,7 @@ def vikisoz_sozleri_topla() -> list[str]:
     sozler = []
     gorulen = set()
 
-    for tur in range(5):
+    for tur in range(15):
         if len(sozler) >= HEDEF_SOZ_SAYISI:
             break
 
@@ -107,10 +131,10 @@ def vikisoz_sozleri_topla() -> list[str]:
                 if temiz.startswith(("Kaynak", "Kategori:", "Dosya:")):
                     continue
 
-                kayit = f"{baslik}: {temiz}"
-                if kayit not in gorulen:
-                    gorulen.add(kayit)
-                    sozler.append(kayit)
+                anahtar = temiz.lower()
+                if anahtar not in gorulen:
+                    gorulen.add(anahtar)
+                    sozler.append(f"{temiz} - {baslik}")
                     break
 
         time.sleep(2.0)
