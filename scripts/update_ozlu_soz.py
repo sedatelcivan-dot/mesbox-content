@@ -118,7 +118,7 @@ def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: 
             bulunan.append(f"{temiz} - {yazar_adi}")
             if len(bulunan) >= limit:
                 break
-    return = bulunan
+       return bulunan
     
 
 
