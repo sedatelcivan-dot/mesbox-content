@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import re
 import time
 import urllib.error
@@ -9,12 +10,13 @@ import urllib.request
 GIST_ID = os.environ["GIST_ID"]
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 TARGET_FILE = os.environ.get("GIST_FILENAME", "ozlu_soz.txt")
-HEDEF_SOZ_SAYISI = 50
-MAX_TUR = 8
-SAYFA_BASI_LIMIT = 2
+DUSUNURLER_FILE = os.environ.get("DUSUNURLER_FILE", "ünlü_düşünür_listesi.txt")
+HEDEF_SOZ_SAYISI = int(os.environ.get("HEDEF_SOZ_SAYISI", "50"))
+SAYFA_BASI_LIMIT = int(os.environ.get("SAYFA_BASI_LIMIT", "2"))
+BATCH_BOYUTU = 10
 
 HEADERS = {
-    "User-Agent": "mesBox-WikiquoteBot/1.0 (https://github.com/sedatelcivan-dot/mesbox-content)"
+    "User-Agent": "mesBox-WikiquoteBot/1.1 (https://github.com/sedatelcivan-dot/mesbox-content)"
 }
 
 
@@ -47,7 +49,7 @@ def gist_guncelle(icerik: str) -> None:
             "Authorization": f"Bearer {GIST_TOKEN}",
             "Accept": "application/vnd.github+json",
             "Content-Type": "application/json",
-            "User-Agent": "mesBox-WikiquoteBot/1.0",
+            "User-Agent": "mesBox-WikiquoteBot/1.1",
         },
     )
     try:
@@ -59,66 +61,152 @@ def gist_guncelle(icerik: str) -> None:
         raise RuntimeError(f"Gist HTTP {e.code}: {detay}") from e
 
 
+def dusunurleri_yukle(dosya_yolu: str) -> list[str]:
+    if not os.path.exists(dosya_yolu):
+        raise FileNotFoundError(f"Dusunur listesi bulunamadi: {dosya_yolu}")
+    isimler = []
+    gorulen = set()
+    with open(dosya_yolu, "r", encoding="utf-8") as f:
+        for raw in f:
+            isim = raw.strip()
+            if not isim or isim.startswith("#"):
+                continue
+            key = isim.lower()
+            if key not in gorulen:
+                gorulen.add(key)
+                isimler.append(isim)
+    return isimler
+
+
+def aday_basliklar(isim: str) -> list[str]:
+    adaylar = [isim]
+    m = re.match(r"^(.+?)\s*\((.+?)\)$", isim)
+    if m:
+        ana, parantez = m.group(1).strip(), m.group(2).strip()
+        adaylar.extend([f"{parantez} {ana}".strip(), ana])
+    return adaylar
+
+
+def vikisoz_ara(isim: str) -> str | None:
+    q = urllib.parse.quote(isim)
+    data = http_get_json(
+        f"https://tr.wikiquote.org/w/api.php"
+        f"?action=query&list=search&srsearch={q}&srnamespace=0&srlimit=1&format=json"
+    )
+    results = data.get("query", {}).get("search", [])
+    if results:
+        return results[0].get("title", "").strip() or None
+    return None
+
+
+def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: int) -> list[str]:
+    bulunan = []
+    for raw_line in wikitext.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("* ") or line.startswith("**"):
+            continue
+        temiz = re.sub(r"<[^>]+>|\{\{.*?\}\}|'{2,}", "", line.lstrip("*")).strip()
+        temiz = re.sub(r"\[\[([^\]|]+\|)?([^\]]+)\]\]", r"\2", temiz)
+        temiz = re.sub(r"\s+", " ", temiz).strip()
+        if not (15 <= len(temiz) <= 220):
+            continue
+        low = temiz.lower()
+        if low.startswith(("kaynak", "kategori:", "dosya:", "http", "bkz", "ayrıca bakınız")):
+            continue
+        if low not in gorulen:
+            gorulen.add(low)
+            bulunan.append(f"{temiz} - {yazar_adi}")
+            if len(bulunan) >= limit:
+                break
+    returnunan_return = bulunan
+    return returnunan_return
+
+
+def sayfalari_cek(basliklar: list[str]) -> dict[str, tuple[str, str]]:
+    """Dondurur: {aranan_baslik_lower: (gercek_baslik, wikitext)}"""
+    encoded = urllib.parse.quote("|".join(basliklar), safe="|")
+    data = http_get_json(
+        f"https://tr.wikiquote.org/w/api.php"
+        f"?action=query&titles={encoded}&redirects=1"
+        f"&prop=revisions&rvprop=content&rvslots=main&format=json"
+    )
+    query = data.get("query", {})
+    yonlendirmeler = {
+        r["from"].lower(): r["to"].lower()
+        for r in query.get("redirects", [])
+    }
+    normalizeler = {
+        n["from"].lower(): n["to"].lower()
+        for n in query.get("normalized", [])
+    }
+
+    sayfa_by_lower = {}
+    for page in query.get("pages", {}).values():
+        if "missing" in page:
+            continue
+        title = page.get("title", "").strip()
+        revs = page.get("revisions", [])
+        if title and revs:
+            text = revs[0].get("slots", {}).get("main", {}).get("*", "")
+            if text:
+                sayfa_by_lower[title.lower()] = (title, text)
+
+    sonuc = {}
+    for b in basliklar:
+        cur = b.lower()
+        cur = normalizeler.get(cur, cur)
+        cur = yonlendirmeler.get(cur, cur)
+        if cur in sayfa_by_lower:
+            sonuc[b.lower()] = sayfa_by_lower[cur]
+    return sonuc
+
+
 def main():
     try:
+        dusunurler = dusunurleri_yukle(DUSUNURLER_FILE)
+        random.shuffle(dusunurler)
+
         sozler = []
         gorulen = set()
-        for _ in range(MAX_TUR):
+
+        for i in range(0, len(dusunurler), BATCH_BOYUTU):
             if len(sozler) >= HEDEF_SOZ_SAYISI:
                 break
-            rand_data = http_get_json(
-                "https://tr.wikiquote.org/w/api.php"
-                "?action=query&list=random&rnnamespace=0&rnlimit=10&format=json"
-            )
-            pages = rand_data.get("query", {}).get("random", [])
-            if not pages:
-                time.sleep(1.5)
-                continue
-            basliklar = [
-                p.get("title", "").strip().replace(" ", "_")
-                for p in pages
-                if p.get("title", "").strip() and not p.get("title", "").strip().startswith("Liste")
-            ]
-            if not basliklar:
-                continue
+            grup = dusunurler[i : i + BATCH_BOYUTU]
+            baslik_haritasi = {isim: aday_basliklar(isim) for isim in grup}
+            tum_adaylar = list(dict.fromkeys(b for lst in baslik_haritasi.values() for b in lst))
+
+            bulunan_sayfalar = sayfalari_cek(tum_adaylar)
             time.sleep(1.0)
-            encoded_titles = urllib.parse.quote("|".join(basliklar[:10]), safe="|")
-            rev_data = http_get_json(
-                f"https://tr.wikiquote.org/w/api.php"
-                f"?action=query&titles={encoded_titles}"
-                f"&prop=revisions&rvprop=content&rvslots=main&format=json"
-            )
-            page_map = rev_data.get("query", {}).get("pages", {})
-            for page in page_map.values():
+
+            for isim in grup:
                 if len(sozler) >= HEDEF_SOZ_SAYISI:
                     break
-                baslik = page.get("title", "").strip()
-                revs = page.get("revisions", [])
-                if not baslik or not revs:
+                eslesen = None
+                for aday in baslik_haritasi[isim]:
+                    if aday.lower() in bulunan_sayfalar:
+                        eslesen = bulunan_sayfalar[aday.lower()]
+                        break
+
+                if eslesen is None:
+                    arama_baslik = vikisoz_ara(isim)
+                    time.sleep(0.6)
+                    if arama_baslik:
+                        ek_sayfa = sayfalari_cek([arama_baslik])
+                        eslesen = ek_sayfa.get(arama_baslik.lower())
+                        time.sleep(0.6)
+
+                if eslesen is None:
                     continue
-                wikitext = revs[0].get("slots", {}).get("main", {}).get("*", "")
-                if not wikitext:
-                    continue
-                eklenen = 0
-                for raw_line in wikitext.splitlines():
-                    line = raw_line.strip()
-                    if not line.startswith("* ") or line.startswith("**"):
-                        continue
-                    temiz = re.sub(r"<[^>]+>|\{\{.*?\}\}|'{2,}", "", line.lstrip("*")).strip()
-                    temiz = re.sub(r"\[\[([^\]|]+\|)?([^\]]+)\]\]", r"\2", temiz)
-                    temiz = re.sub(r"\s+", " ", temiz).strip()
-                    if 15 <= len(temiz) <= 220 and not temiz.lower().startswith(("kaynak", "kategori:", "dosya:", "http")):
-                        anahtar = temiz.lower()
-                        if anahtar not in gorulen:
-                            gorulen.add(anahtar)
-                            sozler.append(f"{temiz} - {baslik}")
-                            eklenen += 1
-                            if eklenen >= SAYFA_BASI_LIMIT or len(sozler) >= HEDEF_SOZ_SAYISI:
-                                break
-            time.sleep(1.2)
+
+                _, wikitext = eslesen
+                kalan = min(SAYFA_BASI_LIMIT, HEDEF_SOZ_SAYISI - len(sozler))
+                yeni_sozler = wikitext_soz_cikar(wikitext, isim, gorulen, kalan)
+                sozler.extend(yeni_sozler)
 
         if not sozler:
-            raise RuntimeError("Vikisoz'den gecerli ozlu soz toplanamadi.")
+            raise RuntimeError("Listedeki dusunurler icin Vikisoz'den gecerli ozlu soz toplanamadi.")
+
         gist_guncelle("\n".join(sozler) + "\n")
         print(f"{len(sozler)} adet ozlu soz {TARGET_FILE} dosyasina yazildi.", flush=True)
     except Exception as e:
