@@ -118,8 +118,8 @@ def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: 
             bulunan.append(f"{temiz} - {yazar_adi}")
             if len(bulunan) >= limit:
                 break
-    returnunan_return = bulunan
-    return returnunan_return
+    return = bulunan
+    
 
 
 def sayfalari_cek(basliklar: list[str]) -> dict[str, tuple[str, str]]:
