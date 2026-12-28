@@ -14,7 +14,12 @@ DUSUNURLER_FILE = os.environ.get("DUSUNURLER_FILE", "ünlü_düşünür_listesi.
 HEDEF_SOZ_SAYISI = int(os.environ.get("HEDEF_SOZ_SAYISI", "50"))
 SAYFA_BASI_LIMIT = int(os.environ.get("SAYFA_BASI_LIMIT", "2"))
 BATCH_BOYUTU = 10
-
+KAYNAK_KALIBI = re.compile(
+    r"(?:,\s*|\s*[-–—]\s*|\s*\(\s*|\s*\[\s*)"
+    r"(?:s\.\s*\d+|ss\.\s*\d+|sayfa\s*\d+|baskı|basım|yayınları|yayın\s*evi|"
+    r"yayınevi|çev\.|çeviren|ed\.|editör|cilt|isbn)",
+    re.IGNORECASE,
+)
 HEADERS = {
     "User-Agent": "mesBox-WikiquoteBot/1.1 (https://github.com/sedatelcivan-dot/mesbox-content)"
 }
@@ -105,11 +110,24 @@ def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: 
         line = raw_line.strip()
         if not line.startswith("* ") or line.startswith("**"):
             continue
-        temiz = re.sub(r"<[^>]+>|\{\{.*?\}\}|'{2,}", "", line.lstrip("*")).strip()
-        temiz = re.sub(r"\[\[([^\]|]+\|)?([^\]]+)\]\]", r"\2", temiz)
-        temiz = re.sub(r"\s+", " ", temiz).strip()
+
+        icerik = line.lstrip("*").strip()
+        # Kaynak şablonlarını ve ref etiketlerini temizle
+        icerik = re.sub(r"<ref[^>]*>.*?</ref>|<ref[^/]*/>", "", icerik, flags=re.IGNORECASE | re.DOTALL)
+        icerik = re.sub(r"\{\{[^{}]*\}\}", "", icerik)
+        icerik = re.sub(r"<[^>]+>|'{2,}", "", icerik)
+        icerik = re.sub(r"\[\[([^\]|]+\|)?([^\]]+)\]\]", r"\2", icerik)
+
+        # Satır sonundaki kaynak/künye parantezlerini veya eklerini kırp
+        icerik = re.sub(r"\s*[\(\[][^)\]]{0,140}[\)\]]\s*$", "", icerik).strip()
+        eslesme = KAYNAK_KALIBI.search(icerik)
+        if eslesme:
+            icerik = icerik[: eslesme.start()].strip()
+
+        temiz = re.sub(r"\s+", " ", icerik).strip(" -–—\"'“”«».,;:")
         if not (15 <= len(temiz) <= 220):
             continue
+
         low = temiz.lower()
         if low.startswith(("kaynak", "kategori:", "dosya:", "http", "bkz", "ayrıca bakınız")):
             continue
