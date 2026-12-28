@@ -39,5 +39,5 @@ jobs:
           GIST_ID: ${{ secrets.GIST_ID }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_FILENAME: "ozlu_soz.txt"
-          DUSUNURLER_FILE: "ünlü_düşünür_listesi.txt"
+          DUSUNURLER_FILE: "scripts/ünlü_düşünür_listesi.txt"
         run: python scripts/update_ozlu_soz.py
