@@ -10,7 +10,7 @@ import urllib.request
 GIST_ID = os.environ["GIST_ID"]
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 TARGET_FILE = os.environ.get("GIST_FILENAME", "ozlu_soz.txt")
-DUSUNURLER_FILE = os.environ.get("DUSUNURLER_FILE", "ünlü_düşünür_listesi.txt")
+DUSUNURLER_FILE = os.environ.get("DUSUNURLER_FILE", "scripts/dusunur_listesi.txt")
 HEDEF_SOZ_SAYISI = int(os.environ.get("HEDEF_SOZ_SAYISI", "50"))
 SAYFA_BASI_LIMIT = int(os.environ.get("SAYFA_BASI_LIMIT", "2"))
 BATCH_BOYUTU = 10
@@ -112,13 +112,13 @@ def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: 
             continue
 
         icerik = line.lstrip("*").strip()
-        # Kaynak şablonlarını ve ref etiketlerini temizle
+        # Kaynak sablonlarini ve ref etiketlerini temizle
         icerik = re.sub(r"<ref[^>]*>.*?</ref>|<ref[^/]*/>", "", icerik, flags=re.IGNORECASE | re.DOTALL)
         icerik = re.sub(r"\{\{[^{}]*\}\}", "", icerik)
         icerik = re.sub(r"<[^>]+>|'{2,}", "", icerik)
         icerik = re.sub(r"\[\[([^\]|]+\|)?([^\]]+)\]\]", r"\2", icerik)
 
-        # Satır sonundaki kaynak/künye parantezlerini veya eklerini kırp
+        # Satir sonundaki kaynak/kunye parantezlerini veya eklerini kirp
         icerik = re.sub(r"\s*[\(\[][^)\]]{0,140}[\)\]]\s*$", "", icerik).strip()
         eslesme = KAYNAK_KALIBI.search(icerik)
         if eslesme:
@@ -137,7 +137,6 @@ def wikitext_soz_cikar(wikitext: str, yazar_adi: str, gorulen: set[str], limit: 
             if len(bulunan) >= limit:
                 break
     return bulunan
-    
 
 
 def sayfalari_cek(basliklar: list[str]) -> dict[str, tuple[str, str]]:
